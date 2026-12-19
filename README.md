@@ -22,6 +22,8 @@
 | `scripts/make_rows.py` | 行リストと questions JSON を作り直すスクリプト |
 | `run_jev.py` | 改造内容を渡すと全行を判定し、確率順に表示して `results/` にCSVで保存する |
 | `app.py` ＋ `web/index.html` | ブラウザで使う判定画面（入力欄・例・確率バーの表・並べ替え） |
+| `run_claude.py` | 同じ行・同じ質問を Claude に聞き、確率と理由を出して Jev と並べる（比較用） |
+| `data/fulltext/` | 細目告示第2節 第84〜93条と別添2・6・9・124・125の全文（国交省PDFから文字だけ抜き出したもの）。`run_claude.py --full` で使う |
 
 ## 使い方
 
@@ -45,3 +47,23 @@ python3 app.py
 止めるときはターミナルで Ctrl+C。自分の Mac の中だけで開き、外からはつながりません。
 
 Python 3.10 以上が必要です。料金は入力100万トークンあたり $0.042（35行で約2,000トークン＝$0.0001未満）。
+
+## Claude と比べる（run_claude.py）
+
+```sh
+pip install anthropic
+ant auth login                # または export ANTHROPIC_API_KEY=...（キーはファイルに書かない）
+python3 run_claude.py "車高調に交換して車高を40mm下げる。18インチのアルミホイールと扁平タイヤに交換する。" \
+  --runs 3 --jev results/result_20261219_124827.csv          # 要旨だけ渡す（Jevと同じ条件）
+python3 run_claude.py "（同じ改造内容）" --runs 3 --full --jev results/result_20261219_124827.csv   # 条文の全文も渡す
+```
+
+- 3回聞いて、行ごとの平均と幅（ばらつき）、1回目の理由、Jevの確率を並べて `results/claude_*.csv` に保存します。
+- 既定のモデルは `claude-opus-5-5`。`--model claude-sonnet-5-5` や `--model claude-haiku-5-5` で安いモデルも試せます。
+- Claude API の料金は claude.ai のサブスクとは別に、Claude Console の残高から引かれます。
+- `--cli` を付けると、API ではなく Mac でサインイン済みの Claude Code（`claude -p`）で聞きます。こちらはサブスク（Pro/Max 等）の利用枠から引かれ、APIキーは要りません（`pip install anthropic` も不要）。1回ごとに Claude Code の起動時間が数秒かかります。
+
+```sh
+python3 run_claude.py "（改造内容）" --cli --runs 3 --full --jev results/result_20261219_124827.csv
+```
+- `--full` の全文は毎回同じなのでキャッシュされ、2回目以降の入力料金は約1/10になります。協定規則の本文は長すぎるので要旨のままです。
