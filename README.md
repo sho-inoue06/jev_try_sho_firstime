@@ -1,4 +1,4 @@
-# jev-hoan-kijun
+# jev_try_sho_firstime
 
 改造内容を入れると、道路運送車両の保安基準の各行（条・細目告示第2節・別添・協定規則）に
 「影響しそうな確率」を出す試作です。判定には TypeSafe AI の Jev（noul 型の質問）を使います。
