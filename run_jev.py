@@ -4,9 +4,10 @@
   export TYPESAFE_API_KEY=...   # キーはこのターミナルの中だけで設定する
   python3 run_jev.py "車高調に交換して車高を40mm下げる"
 
-同じフォルダの rows_jouyou_02-12.csv を読む。
+data/rows_jouyou_02-12.csv を読む。
 「乗用車への適用」が ○ の行だけJevに聞き、— の行は判定せずに表示する。
-結果は result_YYYYMMDD_HHMMSS.csv に保存する。
+結果は results/result_YYYYMMDD_HHMMSS.csv に保存する。
+画面で使うときは app.py を起動する。
 """
 import csv
 import sys
@@ -22,14 +23,14 @@ MODEL = "jev-1.16.0"
 VEHICLE = "普通乗用車（乗車定員10人未満、四輪、車両総重量3.5t以下）"
 
 
-def main():
-    if len(sys.argv) < 2:
-        print('使い方: python3 run_jev.py "改造内容"')
-        sys.exit(1)
-    kaizou = sys.argv[1]
-    rows = list(csv.DictReader(open(ROWS, encoding="utf-8-sig")))
-    targets = [r for r in rows if r["乗用車への適用"] == "○"]
+def load_rows():
+    return list(csv.DictReader(open(ROWS, encoding="utf-8-sig")))
 
+
+def judge(kaizou, vehicle=VEHICLE):
+    """改造内容を判定して、行ごとの結果と使用量を返す（画面版 app.py からも使う）。"""
+    rows = load_rows()
+    targets = [r for r in rows if r["乗用車への適用"] == "○"]
     questions = {
         r["行の名前"]: {
             "type": "noul",
@@ -41,7 +42,7 @@ def main():
         }
         for r in targets
     }
-    state = {"改造内容": kaizou, "車両": VEHICLE}
+    state = {"改造内容": kaizou, "車両": vehicle}
 
     t0 = time.perf_counter()
     with TypeSafeClient() as client:
@@ -53,29 +54,60 @@ def main():
     for r in rows:
         name = r["行の名前"]
         p = nouls[name].noul if name in nouls else None
-        out.append((r["保安基準の条"], name, r["乗用車への適用"], p, r["適用の理由"]))
-
-    print(f"\n改造内容: {kaizou}\n")
-    for jou, name, tekiyou, p, riyuu in sorted(out, key=lambda x: -(x[3] if x[3] is not None else -1)):
-        if p is None:
-            print(f"   —   {name}（適用外: {riyuu}）")
-        else:
-            bar = "█" * round(p * 20)
-            print(f"{p*100:5.0f}%  {bar:<20}  {name}")
-
+        out.append({
+            "行ID": r["行ID"],
+            "条": r["保安基準の条"],
+            "行の名前": name,
+            "根拠": r["根拠"],
+            "適用": r["乗用車への適用"],
+            "確率": p,
+            "適用の理由": r["適用の理由"],
+        })
     tin = res.usage.input_tokens or 0
-    print(f"\n判定した行: {len(targets)}行 / 全{len(rows)}行")
-    print(f"入力トークン: {tin}  料金の目安: ${tin * 0.042 / 1_000_000:.6f}")
-    print(f"かかった時間（通信込み）: {wall_ms:.0f} ms")
+    return {
+        "改造内容": kaizou,
+        "車両": vehicle,
+        "行": out,
+        "判定行数": len(targets),
+        "全行数": len(rows),
+        "入力トークン": tin,
+        "料金ドル": tin * 0.042 / 1_000_000,
+        "時間ms": round(wall_ms),
+    }
 
+
+def save_csv(result):
     (HERE / "results").mkdir(exist_ok=True)
     path = HERE / "results" / f"result_{datetime.now():%Y%m%d_%H%M%S}.csv"
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["改造内容", kaizou])
+        w.writerow(["改造内容", result["改造内容"]])
         w.writerow(["保安基準の条", "行の名前", "乗用車への適用", "影響ありの確率", "適用の理由"])
-        for jou, name, tekiyou, p, riyuu in out:
-            w.writerow([jou, name, tekiyou, "" if p is None else f"{p:.2f}", riyuu])
+        for r in result["行"]:
+            p = r["確率"]
+            w.writerow([r["条"], r["行の名前"], r["適用"], "" if p is None else f"{p:.2f}", r["適用の理由"]])
+    return path
+
+
+def main():
+    if len(sys.argv) < 2:
+        print('使い方: python3 run_jev.py "改造内容"')
+        sys.exit(1)
+    result = judge(sys.argv[1])
+
+    print(f"\n改造内容: {result['改造内容']}\n")
+    for r in sorted(result["行"], key=lambda x: -(x["確率"] if x["確率"] is not None else -1)):
+        p = r["確率"]
+        if p is None:
+            print(f"   —   {r['行の名前']}（適用外: {r['適用の理由']}）")
+        else:
+            bar = "█" * round(p * 20)
+            print(f"{p*100:5.0f}%  {bar:<20}  {r['行の名前']}")
+
+    print(f"\n判定した行: {result['判定行数']}行 / 全{result['全行数']}行")
+    print(f"入力トークン: {result['入力トークン']}  料金の目安: ${result['料金ドル']:.6f}")
+    print(f"かかった時間（通信込み）: {result['時間ms']} ms")
+    path = save_csv(result)
     print(f"結果を保存しました: {path.name}")
 
 

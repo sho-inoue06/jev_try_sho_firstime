@@ -21,6 +21,7 @@
 | `data/questions_jouyou_02-12.json` | 適用○の行を Playground にそのまま貼れる形にしたもの |
 | `scripts/make_rows.py` | 行リストと questions JSON を作り直すスクリプト |
 | `run_jev.py` | 改造内容を渡すと全行を判定し、確率順に表示して `results/` にCSVで保存する |
+| `app.py` ＋ `web/index.html` | ブラウザで使う判定画面（入力欄・例・確率バーの表・並べ替え） |
 
 ## 使い方
 
@@ -31,5 +32,16 @@ pip install typesafe-sdk
 export TYPESAFE_API_KEY=...   # キーはファイルに書かず、ターミナルで設定する
 python3 run_jev.py "車高調に交換して車高を40mm下げる。18インチのアルミホイールと扁平タイヤに交換する。"
 ```
+
+### 画面で使う
+
+```sh
+source .venv/bin/activate
+read -s "TYPESAFE_API_KEY?キーを貼ってEnter: "; export TYPESAFE_API_KEY
+python3 app.py
+```
+
+ブラウザで http://localhost:8000 が開きます。改造内容を入れて「判定する」（⌘+Enter でも可）。
+止めるときはターミナルで Ctrl+C。自分の Mac の中だけで開き、外からはつながりません。
 
 Python 3.10 以上が必要です。料金は入力100万トークンあたり $0.042（35行で約2,000トークン＝$0.0001未満）。

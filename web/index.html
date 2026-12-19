@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>保安基準 影響判定（Jev）</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1d2330; --sub: #667085; --line: #e4e7ec;
+    --hi: #d92d20; --mid: #f79009; --lo: #98a2b3; --accent: #2e6be6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14171c; --card: #1d2128; --ink: #e8eaee; --sub: #98a2b3; --line: #2c323c; --lo: #5d6675; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: var(--sub); margin: 0 0 20px; font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  label { font-weight: 600; font-size: 13px; display: block; margin-bottom: 6px; }
+  textarea { width: 100%; min-height: 84px; resize: vertical; padding: 10px 12px; font: inherit; color: var(--ink);
+             background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .chip { border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px;
+          padding: 4px 12px; font-size: 13px; cursor: pointer; }
+  .chip:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 9px 22px;
+                   font: inherit; font-weight: 600; cursor: pointer; margin-left: auto; }
+  button.primary:disabled { opacity: .55; cursor: default; }
+  .vehicle { font-size: 13px; color: var(--sub); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .stat { background: var(--bg); border-radius: 8px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--sub); }
+  .tools { display: flex; gap: 14px; align-items: center; margin: 4px 0 10px; font-size: 13px; color: var(--sub); flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; color: var(--ink); padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: #fff; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 7px 6px; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.p { width: 52px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  td.bar { width: 34%; }
+  .track { height: 10px; background: var(--bg); border-radius: 5px; overflow: hidden; }
+  .fill { height: 100%; border-radius: 5px; }
+  td.name small { display: block; color: var(--sub); font-size: 12px; }
+  tr.na td { color: var(--sub); }
+  tr.na td.p { font-weight: 400; }
+  .err { color: var(--hi); white-space: pre-wrap; }
+  .muted { color: var(--sub); font-size: 13px; }
+  .legend { display: inline-flex; gap: 10px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, 1fr); } td.bar { width: 26%; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>保安基準 影響判定</h1>
+  <p class="lead">改造内容を入れると、保安基準の各行に「確認が要りそうな確率」を Jev が出します。適合の判断ではなく、確認漏れを防ぐための候補出しです。</p>
+
+  <section class="card">
+    <label for="kaizou">改造内容</label>
+    <textarea id="kaizou" placeholder="例：車高調に交換して車高を40mm下げる。18インチのアルミホイールと扁平タイヤに交換する。"></textarea>
+    <div class="row" id="examples">
+      <span class="muted">例：</span>
+    </div>
+    <div class="row">
+      <span class="vehicle">車両：普通乗用車（乗車定員10人未満・四輪・3.5t以下）／ 第2条〜第12条</span>
+      <button class="primary" id="go">判定する</button>
+    </div>
+    <p class="err" id="keywarn" hidden>TYPESAFE_API_KEY が入っていません。ターミナルでキーを入れてから app.py を起動し直してください。</p>
+  </section>
+
+  <section class="card" id="result" hidden>
+    <div class="stats">
+      <div class="stat"><b id="s-rows">–</b><span>判定した行</span></div>
+      <div class="stat"><b id="s-ms">–</b><span>かかった時間</span></div>
+      <div class="stat"><b id="s-tok">–</b><span>入力トークン</span></div>
+      <div class="stat"><b id="s-cost">–</b><span>料金の目安</span></div>
+    </div>
+    <div class="tools" style="margin-top:14px">
+      <span class="seg" id="sort">
+        <button data-k="p" class="on">確率の高い順</button><button data-k="jou">条の順</button>
+      </span>
+      <label style="display:inline;font-weight:400;margin:0"><input type="checkbox" id="hide-na"> 適用外を隠す</label>
+      <span class="legend"><span><i style="background:var(--hi)"></i>60%以上</span><span><i style="background:var(--mid)"></i>30〜59%</span><span><i style="background:var(--lo)"></i>30%未満</span></span>
+    </div>
+    <p class="muted" id="kaizou-echo"></p>
+    <table><tbody id="tbody"></tbody></table>
+    <p class="muted" id="saved"></p>
+  </section>
+  <p class="err" id="error" hidden></p>
+</main>
+
+<script>
+const EXAMPLES = [
+  "車高調に交換して車高を40mm下げる。18インチのアルミホイールと扁平タイヤに交換する。",
+  "ヘッドランプをLEDに交換する",
+  "ステアリングホイールを小径の社外品に交換する",
+  "ブレーキキャリパーとローターを大径の社外品に交換する",
+];
+const $ = (id) => document.getElementById(id);
+let last = null, sortKey = "p";
+
+for (const ex of EXAMPLES) {
+  const b = document.createElement("button");
+  b.className = "chip"; b.type = "button";
+  b.textContent = ex.length > 22 ? ex.slice(0, 22) + "…" : ex;
+  b.title = ex;
+  b.addEventListener("click", () => { $("kaizou").value = ex; $("kaizou").focus(); });
+  $("examples").appendChild(b);
+}
+
+fetch("/api/rows").then(r => r.json()).then(d => { if (!d["キー設定済み"]) $("keywarn").hidden = false; });
+
+function color(p) { return p >= 0.6 ? "var(--hi)" : p >= 0.3 ? "var(--mid)" : "var(--lo)"; }
+
+function render() {
+  if (!last) return;
+  const rows = last["行"].map((r, i) => ({ ...r, i }));
+  if (sortKey === "p") rows.sort((a, b) => (b["確率"] ?? -1) - (a["確率"] ?? -1));
+  const hide = $("hide-na").checked;
+  const tb = $("tbody"); tb.replaceChildren();
+  for (const r of rows) {
+    const p = r["確率"];
+    if (p === null && hide) continue;
+    const tr = document.createElement("tr");
+    if (p === null) tr.className = "na";
+    const tdP = document.createElement("td"); tdP.className = "p";
+    tdP.textContent = p === null ? "—" : Math.round(p * 100) + "%";
+    const tdB = document.createElement("td"); tdB.className = "bar";
+    if (p !== null) {
+      const tr2 = document.createElement("div"); tr2.className = "track";
+      const f = document.createElement("div"); f.className = "fill";
+      f.style.width = (p * 100).toFixed(1) + "%"; f.style.background = color(p);
+      tr2.appendChild(f); tdB.appendChild(tr2);
+    }
+    const tdN = document.createElement("td"); tdN.className = "name";
+    tdN.textContent = r["行の名前"];
+    const sm = document.createElement("small");
+    sm.textContent = p === null ? "適用外：" + r["適用の理由"] : r["根拠"];
+    tdN.appendChild(sm);
+    tr.append(tdP, tdB, tdN); tb.appendChild(tr);
+  }
+}
+
+$("sort").addEventListener("click", (e) => {
+  const k = e.target.dataset && e.target.dataset.k; if (!k) return;
+  sortKey = k;
+  for (const b of $("sort").children) b.classList.toggle("on", b.dataset.k === k);
+  render();
+});
+$("hide-na").addEventListener("change", render);
+
+async function run() {
+  const kaizou = $("kaizou").value.trim();
+  if (!kaizou) { $("kaizou").focus(); return; }
+  $("go").disabled = true; $("go").textContent = "判定中…"; $("error").hidden = true;
+  try {
+    const res = await fetch("/api/judge", { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ "改造内容": kaizou }) });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d["エラー"] || res.statusText);
+    last = d;
+    $("s-rows").textContent = `${d["判定行数"]} / ${d["全行数"]}`;
+    $("s-ms").textContent = `${d["時間ms"]} ms`;
+    $("s-tok").textContent = d["入力トークン"].toLocaleString();
+    $("s-cost").textContent = "$" + d["料金ドル"].toFixed(6);
+    $("kaizou-echo").textContent = "改造内容：" + d["改造内容"];
+    $("saved").textContent = "CSV に保存しました：results/" + d["保存先"];
+    $("result").hidden = false;
+    render();
+  } catch (e) {
+    $("error").textContent = "判定できませんでした。\n" + e.message; $("error").hidden = false;
+  } finally {
+    $("go").disabled = false; $("go").textContent = "判定する";
+  }
+}
+$("go").addEventListener("click", run);
+$("kaizou").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) run(); });
+</script>
+</body>
+</html>
