@@ -61,4 +61,9 @@ python3 run_claude.py "（同じ改造内容）" --runs 3 --full --jev results/r
 - 3回聞いて、行ごとの平均と幅（ばらつき）、1回目の理由、Jevの確率を並べて `results/claude_*.csv` に保存します。
 - 既定のモデルは `claude-opus-5-5`。`--model claude-sonnet-5-5` や `--model claude-haiku-5-5` で安いモデルも試せます。
 - Claude API の料金は claude.ai のサブスクとは別に、Claude Console の残高から引かれます。
+- `--cli` を付けると、API ではなく Mac でサインイン済みの Claude Code（`claude -p`）で聞きます。こちらはサブスク（Pro/Max 等）の利用枠から引かれ、APIキーは要りません（`pip install anthropic` も不要）。1回ごとに Claude Code の起動時間が数秒かかります。
+
+```sh
+python3 run_claude.py "（改造内容）" --cli --runs 3 --full --jev results/result_20261219_124827.csv
+```
 - `--full` の全文は毎回同じなのでキャッシュされ、2回目以降の入力料金は約1/10になります。協定規則の本文は長すぎるので要旨のままです。

@@ -10,6 +10,8 @@
   --model claude-opus-5-5       使うモデル（claude-sonnet-5-5 / claude-haiku-5-5 も可）
   --jev results/result_....csv  run_jev.py の結果CSV。指定すると Jev の確率を横に並べる
   --no-reason                   理由を書かせない（速さ・料金を Jev に近い条件で比べる）
+  --cli                         API ではなく、Mac でサインイン済みの Claude Code（claude -p）を使う。
+                                料金は Console ではなく Claude のサブスク（Pro/Max 等）の利用枠から引かれる
   --full                        要旨に加えて、細目告示第2節（第84〜93条）と別添2・6・9・124・125の
                                 全文（data/fulltext/）も渡す。協定規則の本文は長すぎるので要旨のまま
 
@@ -19,10 +21,14 @@ import argparse
 import csv
 import json
 import statistics
+import subprocess
 import time
 from datetime import datetime
 
-import anthropic
+try:
+    import anthropic
+except ImportError:  # --cli だけ使うなら anthropic は要らない
+    anthropic = None
 
 from run_jev import HERE, VEHICLE, load_rows
 
@@ -98,6 +104,33 @@ def build_schema(names, with_reason):
     }
 
 
+CLI_MODEL = {"claude-opus-5-5": "opus", "claude-sonnet-5-5": "sonnet", "claude-haiku-5-5": "haiku"}
+
+
+def ask_once_cli(model, prompt, schema, full):
+    """claude -p（サブスクの枠）で聞く。ツールは使わせず、決めた形のJSONだけ返させる。"""
+    text = (fulltext_block()["text"] + "\n\n" if full else "") + prompt
+    t0 = time.perf_counter()
+    cp = subprocess.run(
+        ["claude", "-p", "--model", CLI_MODEL.get(model, model), "--output-format", "json",
+         "--tools", "", "--no-session-persistence", "--json-schema", json.dumps(schema, ensure_ascii=False)],
+        input=text, capture_output=True, text=True, timeout=900,
+    )
+    ms = (time.perf_counter() - t0) * 1000
+    meta = json.loads(cp.stdout)
+    if meta.get("is_error"):
+        raise RuntimeError(f"claude -p が失敗しました: {meta.get('result')}")
+    data = meta.get("structured_output")
+    if data is None:
+        raw = meta.get("result", "")
+        data = json.loads(raw[raw.find("{"): raw.rfind("}") + 1])
+    ans = {a["行"]: a for a in data["結果"]}
+    u = meta.get("usage") or {}
+    tin = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    # サブスクの枠なので実際の請求はない。total_cost_usd はAPIで払った場合の目安
+    return ans, ms, tin, u.get("output_tokens") or 0, meta.get("total_cost_usd") or 0
+
+
 def ask_once(client, model, prompt, schema, full):
     kwargs = {}
     if model in ("claude-opus-5-5", "claude-sonnet-5-5"):
@@ -145,6 +178,7 @@ def main():
     ap.add_argument("--jev")
     ap.add_argument("--no-reason", action="store_true")
     ap.add_argument("--full", action="store_true")
+    ap.add_argument("--cli", action="store_true")
     a = ap.parse_args()
     with_reason = not a.no_reason
 
@@ -154,12 +188,16 @@ def main():
     schema = build_schema(names, with_reason)
     jev = load_jev(a.jev)
 
-    client = anthropic.Anthropic()
+    client = None if a.cli else anthropic.Anthropic()
     runs = []
     for i in range(a.runs):
-        ans, ms, tin, tout, cost = ask_once(client, a.model, prompt, schema, a.full)
+        if a.cli:
+            ans, ms, tin, tout, cost = ask_once_cli(a.model, prompt, schema, a.full)
+        else:
+            ans, ms, tin, tout, cost = ask_once(client, a.model, prompt, schema, a.full)
         runs.append(ans)
-        print(f"{i+1}回目: {ms/1000:.1f}秒  入力{tin}・出力{tout}トークン  約${cost:.4f}")
+        note = "（サブスク枠。APIなら約）" if a.cli else "約"
+        print(f"{i+1}回目: {ms/1000:.1f}秒  入力{tin}・出力{tout}トークン  {note}${cost:.4f}")
 
     table = []
     for n in names:
