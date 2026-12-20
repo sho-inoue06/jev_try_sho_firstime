@@ -4,7 +4,7 @@
   export TYPESAFE_API_KEY=...   # キーはこのターミナルの中だけで設定する
   python3 run_jev.py "車高調に交換して車高を40mm下げる"
 
-data/rows_jouyou_02-12.csv を読む。
+data/rows_jouyou_*.csv（第2〜12条、第32〜42条の灯火器）をまとめて読む。
 「乗用車への適用」が ○ の行だけJevに聞き、— の行は判定せずに表示する。
 結果は results/result_YYYYMMDD_HHMMSS.csv に保存する。
 画面で使うときは app.py を起動する。
@@ -18,13 +18,17 @@ from pathlib import Path
 from typesafe_sdk import TypeSafeClient
 
 HERE = Path(__file__).resolve().parent
-ROWS = HERE / "data" / "rows_jouyou_02-12.csv"
+ROW_FILES = sorted((HERE / "data").glob("rows_jouyou_*.csv"))
 MODEL = "jev-1.16.0"
 VEHICLE = "普通乗用車（乗車定員10人未満、四輪、車両総重量3.5t以下）"
 
 
 def load_rows():
-    return list(csv.DictReader(open(ROWS, encoding="utf-8-sig")))
+    rows = []
+    for path in ROW_FILES:
+        with open(path, encoding="utf-8-sig") as f:
+            rows += list(csv.DictReader(f))
+    return rows
 
 
 def judge(kaizou, vehicle=VEHICLE):
@@ -76,16 +80,16 @@ def judge(kaizou, vehicle=VEHICLE):
     }
 
 
-def save_csv(result):
+def save_csv(result, name=None):
     (HERE / "results").mkdir(exist_ok=True)
-    path = HERE / "results" / f"result_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    path = HERE / "results" / (name or f"result_{datetime.now():%Y%m%d_%H%M%S}.csv")
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["改造内容", result["改造内容"]])
-        w.writerow(["保安基準の条", "行の名前", "乗用車への適用", "影響ありの確率", "適用の理由"])
+        w.writerow(["行ID", "保安基準の条", "行の名前", "乗用車への適用", "影響ありの確率", "適用の理由"])
         for r in result["行"]:
             p = r["確率"]
-            w.writerow([r["条"], r["行の名前"], r["適用"], "" if p is None else f"{p:.2f}", r["適用の理由"]])
+            w.writerow([r["行ID"], r["条"], r["行の名前"], r["適用"], "" if p is None else f"{p:.2f}", r["適用の理由"]])
     return path
 
 
